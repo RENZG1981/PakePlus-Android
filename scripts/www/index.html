@@ -374,6 +374,18 @@ input{font-family:inherit;border:none;outline:none;background:transparent;color:
 .sheet .f-2col>*{flex:1;min-width:0}
 .sheet .savebtn{background:var(--primary);color:#fff;border-radius:14px;padding:12px;font-size:13px;font-weight:700;text-align:center}
 .sheet .delbtn{color:#F0768C;font-size:10px;flex:none;padding:4px 6px}
+.sheet .task-acts{display:flex;gap:8px;margin-top:2px}
+.sheet .task-acts button{flex:1;border-radius:12px;padding:8px;font-size:11px;font-weight:600;text-align:center}
+.sheet .task-acts .del{background:#FFF0F3;color:#F0768C;border:1.5px solid #FFD3DC}
+.sheet .task-acts .del.armed{background:#F0768C;color:#fff;border-color:#F0768C}
+.sheet .task-acts .dup{background:var(--yellowl);color:#C98A00;border:1.5px solid #FFE7AE}
+.sheet .f-row.delmark{opacity:.45}
+.sheet .f-row.delmark .fh,.sheet .f-row.delmark .field,.sheet .f-row.delmark .schedrow{text-decoration:line-through}
+.sheet .undo-del{background:var(--lav);color:var(--primary)}
+.sheet .qchips{display:flex;gap:5px;flex-wrap:wrap;margin-top:4px}
+.sheet .qchip{font-size:10px;padding:5px 9px;border-radius:999px;background:#F7F3FC;color:#7B6A96;border:1.5px solid transparent;flex:none;font-weight:500}
+.sheet .qchip.on{background:var(--lav);color:var(--primary);border-color:#D9CBF2;font-weight:700}
+.sheet .qchip.more{background:#fff;border:1.5px dashed #D9CBF2;color:var(--primary)}
 .sheet .addbtn{border:1.5px dashed #D9CBF2;border-radius:14px;padding:10px;font-size:11px;color:var(--primary);font-weight:500;text-align:center;width:100%}
 /* ---------- 头像选择 ---------- */
 .avatar-grid{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;padding:4px}
@@ -652,6 +664,38 @@ const SCHED_TYPES=[
   {id:'range',   name:'日期范围', icon:'flag',     hint:'在这段时间里每天都要打卡（如寒假21天）'}
 ];
 const SCHED_DEFAULT={type:'daily',days:[1,2,3,4,5],every:2,anchor:'',monthDays:[1],start:'',end:''};
+/* 任务配置页的快捷周期，一键切换，不用进二级弹层 */
+const QUICK_SCHED=[
+  {id:'daily',  name:'每天'},
+  {id:'workday',name:'工作日'},
+  {id:'weekend',name:'周末'},
+  {id:'mwf',    name:'一三五'},
+  {id:'every2', name:'隔天'}
+];
+const QUICK_SCHED_TYPE={daily:'daily',workday:'workday',weekend:'weekend',mwf:'weekly',every2:'interval'};
+function quickOn(t,id){
+  const sc=schedOf(t);
+  if(sc.type!==QUICK_SCHED_TYPE[id])return false;
+  if(id==='mwf')return (sc.days||[]).slice().sort((a,b)=>a-b).join(',')==='1,3,5';
+  if(id==='every2')return (sc.every||2)===2;
+  return true;
+}
+function quickSched(sid,tid,id){
+  collectTaskCfg(sid);
+  const s=findSubject(sid),t=s&&s.tasks.find(x=>x.id===tid);
+  if(!t)return;
+  const base=schedOf(t);
+  const patch={
+    daily:{type:'daily'},workday:{type:'workday'},weekend:{type:'weekend'},
+    mwf:{type:'weekly',days:[1,3,5]},
+    every2:{type:'interval',every:2,anchor:base.anchor||dkey(new Date())}
+  }[id];
+  if(!patch)return;
+  t.sched=Object.assign({},base,patch);
+  save();sndClick();
+  openTaskCfg(sid);
+  toast('打卡周期已切换：'+schedText(t.sched));
+}
 function schedOf(t){return Object.assign({},SCHED_DEFAULT,(t&&t.sched)||{})}
 function schedIcon(id){return (SCHED_TYPES.find(x=>x.id===id)||SCHED_TYPES[0]).icon}
 function dkey(d){d=d||new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
@@ -1458,7 +1502,7 @@ function renderLock(el){
       </div>
     </div>
     <span class="lock-hint">每次进入都会换一道新题目，答错可以重试</span>
-    <div class="lock-note">家长可设置：工作台名字 · 打卡任务 · 备注 · 截止时间 · <b>打卡周期</b> · 奖励 · 音效</div>`;
+    <div class="lock-note">家长可设置：工作台名字 · 打卡任务（新增/复制/删除）· 备注 · 截止时间 · <b>打卡周期</b> · 奖励 · 音效</div>`;
 }
 function answer(btn,v){
   if(v===quiz.sum){unlocked=true;sndRedeem();toast('验证通过，欢迎家长！');go('settings')}
@@ -1500,7 +1544,7 @@ function renderSettings(el){
     </div>
     <div class="set-card">
       <h2 class="zcool">打卡任务配置</h2>
-      <span class="lbl">点「配置」可修改任务内容、备注、截止时间和打卡周期</span>
+      <span class="lbl">点「配置」可以改任务内容、备注、截止时间和打卡周期，也能直接新增、复制或删除任务</span>
       ${state.subjects.map(s=>{const st=SUBJ_STYLE[s.color];return `
       <div class="cfg-row"><div class="ic" style="background:${st.t};color:${st.c}">${svgi(s.icon)}</div>
         <div class="txt" style="flex:1"><div class="rname">${s.name} · ${s.tasks.length}个任务</div><div class="rsub">${schedSummary(s.tasks)}</div></div>
@@ -1534,6 +1578,7 @@ function renderSettings(el){
     </div>`;
 }
 function schedSummary(tasks){
+  if(!tasks||!tasks.length)return '还没有任务，可以点「配置」新增';
   const set=[...new Set(tasks.map(t=>schedText(schedOf(t))))];
   return set.length===1?set[0]:`${set.length} 种周期`;
 }
@@ -1673,30 +1718,47 @@ function openModal(html){const m=$('#modal-mask');m.innerHTML=`<div class="sheet
 function closeModal(){$('#modal-mask').classList.remove('show')}
 function openTaskCfg(sid){
   const s=findSubject(sid);
+  const sh0=document.querySelector('.sheet'),prev=sh0?sh0.scrollTop:0;
   openModal(`
     <h3 class="zcool">${s.name} · 任务配置</h3>
-    <div class="sched-preview">可修改名称、备注、截止时间，也可以单独为每个任务设置自己的打卡周期。</div>
-    ${s.tasks.map((t,i)=>`
-      <div class="f-row">
-        <div class="fh"><span class="fidx">${i+1}</span><input class="field" id="cf-name-${t.id}" value="${t.name}" maxlength="10" placeholder="任务名称"></div>
-        <input class="field" id="cf-note-${t.id}" value="${t.note}" maxlength="30" placeholder="备注内容">
+    <div class="sched-preview">改名称、备注、截止时间，也能新增、复制或删除任务；常用周期点一下就切换，复杂周期点「自定义…」。</div>
+    ${s.tasks.map((t,i)=>{
+      const del=!!t._del;
+      return `
+      <div class="f-row ${del?'delmark':''}">
+        <div class="fh"><span class="fidx">${i+1}</span><input class="field" id="cf-name-${t.id}" value="${t.name}" maxlength="10" placeholder="任务名称" ${del?'disabled':''}></div>
+        <input class="field" id="cf-note-${t.id}" value="${t.note}" maxlength="30" placeholder="备注内容" ${del?'disabled':''}>
         <div class="f-2col">
-          <input class="field" type="time" id="cf-time-${t.id}" value="${t.deadline}">
-          <button class="addbtn" style="padding:8px" onclick="resetTask('${sid}','${t.id}')">${isDone(t,new Date())?'重置今日打卡':'今日未打卡'}</button>
+          <input class="field" type="time" id="cf-time-${t.id}" value="${t.deadline}" ${del?'disabled':''}>
+          <button class="addbtn" style="padding:8px" ${del?'disabled':''} onclick="resetTask('${sid}','${t.id}')">${isDone(t,new Date())?'重置今日打卡':'今日未打卡'}</button>
         </div>
-        <button class="schedrow" onclick="gotoTaskSched('${sid}','${t.id}')">
+        <div class="qchips">
+          ${QUICK_SCHED.map(q=>`<button class="qchip ${!del&&quickOn(t,q.id)?'on':''}" ${del?'disabled':''} onclick="quickSched('${sid}','${t.id}','${q.id}')">${q.name}</button>`).join('')}
+          <button class="qchip more" ${del?'disabled':''} onclick="gotoTaskSched('${sid}','${t.id}')">自定义…</button>
+        </div>
+        <button class="schedrow" ${del?'disabled':''} onclick="gotoTaskSched('${sid}','${t.id}')">
           <span class="svgi">${ICONS[schedIcon(schedOf(t).type)]}</span>
           <span class="stxt">打卡周期：${schedText(schedOf(t))}</span>
           <span class="arrow svgi">${ICONS.chevR}</span>
         </button>
-      </div>`).join('')}
+        <div class="task-acts">
+          ${del
+            ?`<button class="undo-del" onclick="undoDelTask('${sid}','${t.id}')">撤销删除（保存后才会真正删除）</button>`
+            :`<button id="cf-del-${t.id}" class="del ${taskDelArmed[t.id]?'armed':''}" onclick="delTask('${sid}','${t.id}')">${taskDelArmed[t.id]?'再点一次确认删除':'删除任务'}</button>
+              <button class="dup" onclick="dupTask('${sid}','${t.id}')">复制任务</button>`}
+        </div>
+      </div>`}).join('')}
+    <button class="addbtn" onclick="addCfgTask('${sid}')">＋ 新增一个「${s.name}」任务</button>
     <button class="addbtn" onclick="openSchedEditor('s:${sid}','${sid}')">${svgi('calCheck')} 批量设置「${s.name}」全部任务的周期</button>
-    <button class="savebtn" onclick="saveTaskCfg('${sid}')">保存配置</button>`);
+    <button class="savebtn" onclick="saveTaskCfg('${sid}')">保存配置${s.tasks.some(t=>t._del)?'（含删除）':''}</button>`);
+  requestAnimationFrame(()=>{const sh=document.querySelector('.sheet');if(sh)sh.scrollTop=prev});
 }
 function resetTask(sid,tid){const s=findSubject(sid),t=s.tasks.find(x=>x.id===tid);setDone(t,false,new Date());save();toast('已重置为未打卡');closeModal();render()}
+let taskDelArmed={};
 function collectTaskCfg(sid){
   const s=findSubject(sid);
   s.tasks.forEach(t=>{
+    if(t._del)return;
     const n=$('#cf-name-'+t.id),o=$('#cf-note-'+t.id),d=$('#cf-time-'+t.id);
     if(n&&n.value.trim())t.name=n.value.trim();
     if(o)t.note=o.value.trim()||t.note;
@@ -1704,7 +1766,73 @@ function collectTaskCfg(sid){
   });
   save();
 }
-function saveTaskCfg(sid){collectTaskCfg(sid);closeModal();toast('任务配置已保存');render()}
+function commitTaskDeletion(sid){
+  const s=findSubject(sid);
+  const removed=s.tasks.filter(t=>t._del).map(t=>t.id);
+  if(!removed.length)return false;
+  const gone=new Set(removed);
+  const logs={};
+  Object.keys(state.logs).forEach(k=>{if(!gone.has(k.split('@')[0]))logs[k]=state.logs[k]});
+  state.logs=logs;
+  s.tasks=s.tasks.filter(t=>!t._del);
+  taskDelArmed={};
+  return true;
+}
+function delTask(sid,tid){
+  const now=Date.now();
+  if(!taskDelArmed[tid]||now-taskDelArmed[tid]>4000){
+    taskDelArmed[tid]=now;collectTaskCfg(sid);openTaskCfg(sid);
+    toast('再点一次「删除任务」才会标记删除');
+    setTimeout(()=>{
+      delete taskDelArmed[tid];
+      const b=document.getElementById('cf-del-'+tid);
+      if(b){b.classList.remove('armed');b.textContent='删除任务'}
+    },4000);
+    return;
+  }
+  collectTaskCfg(sid);
+  const s=findSubject(sid),t=s.tasks.find(x=>x.id===tid);
+  if(t)t._del=1;
+  openTaskCfg(sid);
+  toast('已标记删除，点「保存配置」后生效');
+}
+function undoDelTask(sid,tid){
+  const s=findSubject(sid),t=s.tasks.find(x=>x.id===tid);
+  if(t)delete t._del;
+  delete taskDelArmed[tid];
+  collectTaskCfg(sid);
+  openTaskCfg(sid);toast('已撤销删除');
+}
+function dupTask(sid,tid){
+  collectTaskCfg(sid);
+  const s=findSubject(sid),t=s.tasks.find(x=>x.id===tid);
+  if(!t)return;
+  const c=JSON.parse(JSON.stringify(t));
+  c.id='tk'+Date.now();c.name=(t.name+'副本').slice(0,10);delete c._del;
+  s.tasks.push(c);save();
+  openTaskCfg(sid);toast('已复制任务，记得改个名字');
+}
+function addCfgTask(sid){
+  collectTaskCfg(sid);
+  const s=findSubject(sid);
+  const id='tk'+Date.now();
+  s.tasks.push({id,name:'新任务',note:'坚持完成，加油！',deadline:'18:00',icon:(s.tasks[0]||{}).icon||'star',sched:Object.assign({},SCHED_DEFAULT)});
+  save();
+  openTaskCfg(sid);toast('已新增任务，改好名字和周期后保存');
+  setTimeout(()=>{
+    const el=document.getElementById('cf-name-'+id);
+    if(!el)return;
+    if(typeof el.scrollIntoView==='function')el.scrollIntoView({block:'center'});
+    el.focus();el.select();
+  },100);
+}
+function saveTaskCfg(sid){
+  collectTaskCfg(sid);
+  const removed=commitTaskDeletion(sid);
+  closeModal();
+  toast(removed?'任务配置已保存，删除的任务已同步移除':'任务配置已保存');
+  render();
+}
 function gotoTaskSched(sid,tid){collectTaskCfg(sid);openSchedEditor('t:'+sid+':'+tid,sid)}
 
 /* ---------- 周期策略编辑器 ---------- */
